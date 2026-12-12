@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Limelight">
+<meta name="theme-color" content="#17121c">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.png">
+<title>Limelight</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#17121c;color:#f4ecf7;font:16px/1.45 -apple-system,system-ui,sans-serif;padding:env(safe-area-inset-top) 16px calc(32px + env(safe-area-inset-bottom))}
+main{max-width:560px;margin:auto}
+header{display:flex;justify-content:space-between;align-items:center;padding:12px 0}
+h1{margin:0;font-size:22px;color:#ffb35c}
+input,textarea{width:100%;background:#231b2a;color:inherit;border:1px solid #3d3048;border-radius:10px;padding:10px;font:inherit;margin:4px 0 12px}
+button{background:#ffb35c;color:#1d1209;border:0;border-radius:20px;padding:10px 18px;font:600 15px inherit}
+button.quiet{background:#2e2437;color:#f4ecf7}
+button:disabled{opacity:.5}
+.card{background:#211a28;border-radius:14px;padding:12px;margin:10px 0}
+.name{font-weight:600}.muted{color:#a797b0;font-size:13px}
+.reply{border-left:2px solid #5a466a;padding-left:10px;margin-top:10px}
+#error{color:#ff8a8a;white-space:pre-wrap}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Limelight</h1><button class="quiet" id="gear">Settings</button></header>
+
+<section id="settings" hidden>
+  <label>API base URL<input id="base" autocapitalize="off" autocorrect="off"></label>
+  <label>Model<input id="model" autocapitalize="off" autocorrect="off"></label>
+  <label>API key<input id="key" type="password" autocomplete="off"></label>
+  <p class="muted">The key is saved on this device only and sent only to the URL above.</p>
+  <label>Your name<input id="pname"></label>
+  <label>Who are you in this world?<textarea id="bio" rows="2"></textarea></label>
+  <label>The world<textarea id="world" rows="2"></textarea></label>
+  <label>Characters, one per line (name: personality)<textarea id="cast" rows="6"></textarea></label>
+  <button id="save">Save</button> <button class="quiet" id="reset">New game</button>
+</section>
+
+<section id="game">
+  <p class="muted" id="stats"></p>
+  <textarea id="text" rows="3" maxlength="500" placeholder="What's happening?"></textarea>
+  <button id="post">Post</button>
+  <p id="error"></p>
+  <div id="dms"></div>
+  <div id="feed"></div>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const FIELDS=['base','model','key','pname','bio','world','cast'];
+const DEFAULTS={base:'https://api.groq.com/openai/v1',model:'openai/gpt-oss-120b',key:'',pname:'Newcomer',
+bio:'An unknown musician posting their first songs.',world:'A small coastal city with a loud online music scene.',
+cast:'Vera: blunt music critic, hard to impress\nJuno: your loyal first fan, very excitable\nMax: rival singer, petty and competitive\nOtto: gossip account that twists things\nSami: quiet producer looking for new talent'};
+const fresh=()=>({followers:1,posts:[],dms:[],memory:''});
+function load(k,d){try{return {...d,...JSON.parse(localStorage.getItem(k)||'{}')}}catch{return {...d}}}
+function store(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{$('error').textContent='Could not save on this device.'}}
+let cfg=load('ll_cfg',DEFAULTS),state=load('ll_state',fresh());
+
+function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
+function render(){
+  $('stats').textContent=`${cfg.pname} · ${state.followers.toLocaleString()} followers`;
+  $('dms').replaceChildren(...state.dms.slice(0,3).map(d=>{const c=el('div','card');c.append(el('div','muted','Message from '+d.from),el('div','',d.text));return c}));
+  $('feed').replaceChildren(...state.posts.map(p=>{
+    const c=el('div','card');
+    c.append(el('div','name',p.author),el('div','',p.text),el('div','muted',`${p.likes.toLocaleString()} likes`));
+    p.replies.forEach(r=>{const d=el('div','reply');d.append(el('div','name',r.from),el('div','',r.text));c.append(d)});
+    return c}));
+}
+function show(settings){$('settings').hidden=!settings;$('game').hidden=settings;if(settings)FIELDS.forEach(f=>$(f).value=cfg[f])}
+
+const int=(v,min,max)=>Math.min(max,Math.max(min,Math.round(Number(v)||0)));
+const str=v=>String(v??'').slice(0,600);
+function parse(raw){const a=raw.indexOf('{'),b=raw.lastIndexOf('}');if(a<0||b<a)throw new Error('The model did not return JSON. Try again.');return JSON.parse(raw.slice(a,b+1))}
+
+async function generate(text){
+  const system=`You run a fictional social media game. World: ${cfg.world}
+The player is ${cfg.pname}: ${cfg.bio}
+Characters:
+${cfg.cast}
+Story so far: ${state.memory||'Nothing yet.'}
+The player has ${state.followers} followers.
+React to the player's new post. Characters stay in personality and may disagree with or criticise the player. Poor posts can lose followers.
+Reply with JSON only: {"replies":[{"from":"","text":""}],"likes":0,"follower_change":0,"dm":null or {"from":"","text":""},"memory":"updated story summary, under 80 words"}
+Give 2 to 4 short replies.`;
+  const body={model:cfg.model,max_tokens:2500,messages:[{role:'system',content:system},{role:'user',content:text}]};
+  if(cfg.base.includes('groq.com')&&cfg.model.includes('gpt-oss'))body.reasoning_effort='low';
+  const res=await fetch(cfg.base.replace(/\/+$/,'')+'/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+cfg.key},body:JSON.stringify(body)});
+  if(res.status===429)throw new Error('Rate limit reached. Wait a moment and try again.');
+  if(!res.ok)throw new Error(`Request failed (${res.status}): ${(await res.text()).slice(0,200)}`);
+  return parse((await res.json()).choices?.[0]?.message?.content||'');
+}
+
+$('post').onclick=async()=>{
+  const text=$('text').value.trim();if(!text)return;
+  if(!cfg.key){show(true);return}
+  $('post').disabled=$('gear').disabled=true;$('post').textContent='Posting…';$('error').textContent='';
+  try{
+    const r=await generate(text);
+    state.followers=Math.max(0,state.followers+int(r.follower_change,-10000,10000));
+    state.posts.unshift({author:cfg.pname,text,likes:int(r.likes,0,1e7),replies:(Array.isArray(r.replies)?r.replies:[]).slice(0,4).map(x=>({from:str(x?.from),text:str(x?.text)}))});
+    state.posts=state.posts.slice(0,100);
+    if(r.dm?.text)state.dms=[{from:str(r.dm.from),text:str(r.dm.text)},...state.dms].slice(0,20);
+    state.memory=str(r.memory)||state.memory;
+    store('ll_state',state);$('text').value='';render();
+  }catch(e){$('error').textContent=e.message}
+  $('post').disabled=$('gear').disabled=false;$('post').textContent='Post';
+};
+$('gear').onclick=()=>show($('settings').hidden);
+$('save').onclick=()=>{FIELDS.forEach(f=>cfg[f]=$(f).value.trim());store('ll_cfg',cfg);show(false);render()};
+$('reset').onclick=()=>{if(confirm('Delete all posts and followers?')){state=fresh();store('ll_state',state);show(false);render()}};
+render();show(!cfg.key);
+</script>
+</body>
+</html>
