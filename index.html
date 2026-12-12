@@ -16,14 +16,15 @@ body{margin:0;background:#17121c;color:#f4ecf7;font:16px/1.45 -apple-system,syst
 main{max-width:560px;margin:auto}
 header{display:flex;justify-content:space-between;align-items:center;padding:12px 0}
 h1{margin:0;font-size:22px;color:#ffb35c}
-input,textarea{width:100%;background:#231b2a;color:inherit;border:1px solid #3d3048;border-radius:10px;padding:10px;font:inherit;margin:4px 0 12px}
+a{color:#ffb35c}summary{margin:0 0 12px}
+input,textarea,select{width:100%;background:#231b2a;color:inherit;border:1px solid #3d3048;border-radius:10px;padding:10px;font:inherit;margin:4px 0 12px}
 button{background:#ffb35c;color:#1d1209;border:0;border-radius:20px;padding:10px 18px;font:600 15px inherit}
 button.quiet{background:#2e2437;color:#f4ecf7}
 button:disabled{opacity:.5}
 .card{background:#211a28;border-radius:14px;padding:12px;margin:10px 0}
 .name{font-weight:600}.muted{color:#a797b0;font-size:13px}
 .reply{border-left:2px solid #5a466a;padding-left:10px;margin-top:10px}
-#error{color:#ff8a8a;white-space:pre-wrap}
+#error,.err{color:#ff8a8a;white-space:pre-wrap}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -32,15 +33,22 @@ button:disabled{opacity:.5}
 <header><h1>Limelight</h1><button class="quiet" id="gear">Settings</button></header>
 
 <section id="settings" hidden>
-  <label>API base URL<input id="base" autocapitalize="off" autocorrect="off"></label>
-  <label>Model<input id="model" autocapitalize="off" autocorrect="off"></label>
+  <label>AI model<select id="preset"></select></label>
+  <div id="custom" hidden>
+    <label>API base URL<input id="base" autocapitalize="off" autocorrect="off" placeholder="https://.../v1"></label>
+    <label>Model<input id="model" autocapitalize="off" autocorrect="off"></label>
+  </div>
   <label>API key<input id="key" type="password" autocomplete="off"></label>
-  <p class="muted">The key is saved on this device only and sent only to the URL above.</p>
+  <p class="muted"><a id="keylink" target="_blank" rel="noopener">Get a key</a> <span>It is saved on this device and sent only to the chosen provider.</span></p>
   <label>Your name<input id="pname"></label>
-  <label>Who are you in this world?<textarea id="bio" rows="2"></textarea></label>
-  <label>The world<textarea id="world" rows="2"></textarea></label>
-  <label>Characters, one per line (name: personality)<textarea id="cast" rows="6"></textarea></label>
-  <button id="save">Save</button> <button class="quiet" id="reset">New game</button>
+  <label>World idea (optional)<input id="idea" placeholder="e.g. space station, high fantasy, pro wrestling"></label>
+  <details><summary>World and characters (made for you)</summary>
+    <label>Who are you in this world?<textarea id="bio" rows="2"></textarea></label>
+    <label>The world<textarea id="world" rows="2"></textarea></label>
+    <label>Characters (name: personality)<textarea id="cast" rows="7"></textarea></label>
+  </details>
+  <p id="serror" class="err"></p>
+  <button id="save">Play</button> <button class="quiet" id="reset">New world</button>
 </section>
 
 <section id="game">
@@ -54,14 +62,36 @@ button:disabled{opacity:.5}
 </main>
 <script>
 const $=id=>document.getElementById(id);
-const FIELDS=['base','model','key','pname','bio','world','cast'];
-const DEFAULTS={base:'https://api.groq.com/openai/v1',model:'openai/gpt-oss-120b',key:'',pname:'Newcomer',
-bio:'An unknown musician posting their first songs.',world:'A small coastal city with a loud online music scene.',
-cast:'Vera: blunt music critic, hard to impress\nJuno: your loyal first fan, very excitable\nMax: rival singer, petty and competitive\nOtto: gossip account that twists things\nSami: quiet producer looking for new talent'};
+const PRESETS=[
+ {name:'Groq: GPT-OSS 120B (recommended)',base:'https://api.groq.com/openai/v1',model:'openai/gpt-oss-120b',url:'https://console.groq.com/keys'},
+ {name:'Groq: GPT-OSS 20B (lighter)',base:'https://api.groq.com/openai/v1',model:'openai/gpt-oss-20b',url:'https://console.groq.com/keys'},
+ {name:'Groq: Qwen 3.8 27B (preview)',base:'https://api.groq.com/openai/v1',model:'qwen/qwen3.8-27b',url:'https://console.groq.com/keys'},
+ {name:'OpenRouter: free models',base:'https://openrouter.ai/api/v1',model:'openrouter/free',url:'https://openrouter.ai/keys'},
+ {name:'Google: Gemini 3.8 Flash (EU may need billing)',base:'https://generativelanguage.googleapis.com/v1beta/openai',model:'gemini-3.8-flash',url:'https://aistudio.google.com/apikey'},
+ {name:'Google: Gemini 3.5 Flash (EU may need billing)',base:'https://generativelanguage.googleapis.com/v1beta/openai',model:'gemini-3.5-flash',url:'https://aistudio.google.com/apikey'},
+ {name:'Google: Gemini 3.5 Flash-Lite (EU may need billing)',base:'https://generativelanguage.googleapis.com/v1beta/openai',model:'gemini-3.5-flash-lite',url:'https://aistudio.google.com/apikey'}
+];
+const FIELDS=['pname','idea','bio','world','cast'];
+const DEFAULTS={base:PRESETS[0].base,model:PRESETS[0].model,keys:{},pname:'Newcomer',idea:'',bio:'',world:'',cast:''};
 const fresh=()=>({followers:1,posts:[],dms:[],memory:''});
 function load(k,d){try{return {...d,...JSON.parse(localStorage.getItem(k)||'{}')}}catch{return {...d}}}
 function store(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{$('error').textContent='Could not save on this device.'}}
 let cfg=load('ll_cfg',DEFAULTS),state=load('ll_state',fresh());
+// keys are kept per provider so one provider's key is never sent to another
+if(cfg.key){cfg.keys={...cfg.keys,[cfg.base]:cfg.key};delete cfg.key;store('ll_cfg',cfg)}
+let keys={};
+const baseNow=()=>$('preset').value==='custom'?$('base').value.trim():PRESETS[$('preset').value].base;
+let shownBase='';
+function pick(){
+  const p=PRESETS[$('preset').value];
+  $('custom').hidden=!!p;$('keylink').hidden=!p;if(p)$('keylink').href=p.url;
+  swapKey();
+}
+function swapKey(){const b=baseNow();if(b!==shownBase){$('key').value=keys[b]||'';shownBase=b}}
+$('preset').append(...PRESETS.map((p,i)=>new Option(p.name,i)),new Option('Custom (OpenAI-compatible)','custom'));
+$('preset').onchange=pick;
+$('base').onchange=swapKey;
+$('key').oninput=()=>{keys[baseNow()]=$('key').value.trim()};
 
 function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
 function render(){
@@ -73,13 +103,30 @@ function render(){
     p.replies.forEach(r=>{const d=el('div','reply');d.append(el('div','name',r.from),el('div','',r.text));c.append(d)});
     return c}));
 }
-function show(settings){$('settings').hidden=!settings;$('game').hidden=settings;if(settings)FIELDS.forEach(f=>$(f).value=cfg[f])}
+function show(settings){
+  $('settings').hidden=!settings;$('game').hidden=settings;
+  if(!settings)return;
+  FIELDS.forEach(f=>$(f).value=cfg[f]);
+  keys={...cfg.keys};
+  const i=PRESETS.findIndex(p=>p.base===cfg.base&&p.model===cfg.model);
+  $('preset').value=i<0?'custom':i;$('base').value=cfg.base;$('model').value=cfg.model;
+  shownBase=null;pick();$('serror').textContent='';
+}
 
 const int=(v,min,max)=>Math.min(max,Math.max(min,Math.round(Number(v)||0)));
 const str=v=>String(v??'').slice(0,600);
 function parse(raw){const a=raw.indexOf('{'),b=raw.lastIndexOf('}');if(a<0||b<a)throw new Error('The model did not return JSON. Try again.');return JSON.parse(raw.slice(a,b+1))}
 
-async function generate(text){
+async function ask(system,user){
+  const body={model:cfg.model,max_tokens:2500,messages:[{role:'system',content:system},{role:'user',content:user}]};
+  if(cfg.base.includes('groq.com')&&cfg.model.includes('gpt-oss'))body.reasoning_effort='low';
+  const res=await fetch(cfg.base.replace(/\/+$/,'')+'/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(cfg.keys[cfg.base]||'')},body:JSON.stringify(body)});
+  if(res.status===429)throw new Error('Rate limit reached. Wait a moment and try again.');
+  if(!res.ok)throw new Error(`Request failed (${res.status}): ${(await res.text()).slice(0,200)}`);
+  return parse((await res.json()).choices?.[0]?.message?.content?.replace(/<think>[\s\S]*?<\/think>/g,'')||'');
+}
+
+function generate(text){
   const system=`You run a fictional social media game. World: ${cfg.world}
 The player is ${cfg.pname}: ${cfg.bio}
 Characters:
@@ -89,17 +136,46 @@ The player has ${state.followers} followers.
 React to the player's new post. Characters stay in personality and may disagree with or criticise the player. Poor posts can lose followers.
 Reply with JSON only: {"replies":[{"from":"","text":""}],"likes":0,"follower_change":0,"dm":null or {"from":"","text":""},"memory":"updated story summary, under 80 words"}
 Give 2 to 4 short replies.`;
-  const body={model:cfg.model,max_tokens:2500,messages:[{role:'system',content:system},{role:'user',content:text}]};
-  if(cfg.base.includes('groq.com')&&cfg.model.includes('gpt-oss'))body.reasoning_effort='low';
-  const res=await fetch(cfg.base.replace(/\/+$/,'')+'/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+cfg.key},body:JSON.stringify(body)});
-  if(res.status===429)throw new Error('Rate limit reached. Wait a moment and try again.');
-  if(!res.ok)throw new Error(`Request failed (${res.status}): ${(await res.text()).slice(0,200)}`);
-  return parse((await res.json()).choices?.[0]?.message?.content||'');
+  return ask(system,text);
+}
+
+async function makeWorld(){
+  const r=await ask(`Invent the setting for a fictional social media game. Use only invented people, never real or existing fictional ones.
+Reply with JSON only: {"world":"one or two sentences","bio":"who the player is, one sentence","characters":[{"name":"","personality":"under 15 words"}]}
+Give exactly 6 characters with clearly different personalities, including a fan, a critic and a rival.`,
+    `Player name: ${cfg.pname}. World idea: ${cfg.idea||'surprise me'}. Variation: ${Math.random().toString(36).slice(2,8)}`);
+  const cast=(Array.isArray(r.characters)?r.characters:[]).filter(c=>c?.name).map(c=>`${str(c.name)}: ${str(c.personality)}`).join('\n');
+  if(!cast||!r.world)throw new Error('The model left out the characters. Try again.');
+  cfg.world=str(r.world);cfg.bio=str(r.bio);cfg.cast=cast;
+}
+
+function readForm(){
+  FIELDS.forEach(f=>cfg[f]=$(f).value.trim());
+  const p=PRESETS[$('preset').value];
+  cfg.base=p?p.base:$('base').value.trim();cfg.model=p?p.model:$('model').value.trim();
+  cfg.keys={...keys};
+  cfg.pname=cfg.pname||'Newcomer';
+  if(!cfg.base||!cfg.model)throw new Error('Fill in the base URL and model.');
+  if(p&&!cfg.keys[cfg.base])throw new Error('Paste your API key first.');
+}
+async function start(newWorld){
+  const buttons=['save','reset','gear'].map($);
+  $('serror').textContent='';
+  try{
+    readForm();store('ll_cfg',cfg);
+    if(newWorld||!cfg.cast){
+      buttons.forEach(b=>b.disabled=true);$('save').textContent='Creating your world…';
+      await makeWorld();
+      state=fresh();store('ll_state',state);store('ll_cfg',cfg);
+    }
+    show(false);render();
+  }catch(e){$('serror').textContent=e.message}
+  buttons.forEach(b=>b.disabled=false);$('save').textContent='Play';
 }
 
 $('post').onclick=async()=>{
   const text=$('text').value.trim();if(!text)return;
-  if(!cfg.key){show(true);return}
+  if(!cfg.cast){show(true);return}
   $('post').disabled=$('gear').disabled=true;$('post').textContent='Posting…';$('error').textContent='';
   try{
     const r=await generate(text);
@@ -113,9 +189,9 @@ $('post').onclick=async()=>{
   $('post').disabled=$('gear').disabled=false;$('post').textContent='Post';
 };
 $('gear').onclick=()=>show($('settings').hidden);
-$('save').onclick=()=>{FIELDS.forEach(f=>cfg[f]=$(f).value.trim());store('ll_cfg',cfg);show(false);render()};
-$('reset').onclick=()=>{if(confirm('Delete all posts and followers?')){state=fresh();store('ll_state',state);show(false);render()}};
-render();show(!cfg.key);
+$('save').onclick=()=>start(false);
+$('reset').onclick=()=>{if(confirm('Make a new world and characters? This deletes your posts and followers.'))start(true)};
+render();show(!cfg.cast||!cfg.keys[cfg.base]&&PRESETS.some(p=>p.base===cfg.base));
 </script>
 </body>
 </html>
