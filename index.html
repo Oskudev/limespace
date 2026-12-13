@@ -129,7 +129,7 @@ const SCENES=[
  ['Small town drama','Everyone knows everyone, and they all post.','a tiny town with a very active community feed','#20563f,#6d7b2a']
 ];
 let busy=false,tab='home',replyTo=null;
-const STYLE=`Write like real people on social media, never like an AI assistant: casual, punchy, often lowercase, with slang, abbreviations and the odd typo. Vary length from two words to a short rant. Use @handles to mention others, and only sometimes hashtags or emojis. Each account has its own voice. People joke, argue, quote trends and go off topic. All people are invented. Companies and products may appear as parodies with slightly altered names, never their real names.`;
+const STYLE=`In every "from" field use a named character\'s exact full name without @. Not every post or reply is about the player: people also talk about their own lives. Write like real people on social media, never like an AI assistant: casual, punchy, often lowercase, with slang, abbreviations and the odd typo. Vary length from two words to a short rant. Use @handles to mention others, and only sometimes hashtags or emojis. Each account has its own voice. People joke, argue, quote trends and go off topic. All people are invented. Companies and products may appear as parodies with slightly altered names, never their real names.`;
 function rich(cls,text,tagName='div'){
   const e=el(tagName,cls);
   String(text).split(/([@#][\p{L}\p{N}_]+)/u).forEach((part,i)=>e.append(i%2?el('span','tag',part):part));
@@ -142,9 +142,13 @@ const handle=n=>'@'+((n===cfg.pname&&slug(cfg.handle))||slug(n)||'someone');
 const named=()=>cfg.cast.split('\n').filter(l=>l.includes(':')).map(l=>({name:l.slice(0,l.indexOf(':')).trim(),bio:l.slice(l.indexOf(':')+1).trim()}));
 const findNamed=n=>named().find(c=>slug(c.name)===slug(n));
 const score=n=>state.rel[n]||0;
+// models sometimes answer with "@JaxVanguard" for "Jax Vanguard"
+const who=v=>{const n=str(v).trim().replace(/^@+/,'');return findNamed(n)?.name||n};
+const ago=t=>{const m=Math.floor((Date.now()-t)/60000);return m<1?'now':m<60?m+'m':m<1440?Math.floor(m/60)+'h':Math.floor(m/1440)+'d'};
 const label=v=>v<=-40?'Enemy':v<=-10?'Rival':v<15?'Acquaintance':v<50?'Friend':'Close friend';
 const bond=(n,d)=>{state.rel[n]=Math.min(100,Math.max(-100,score(n)+int(d,-10,10)))};
 function receive(name,text){(state.chats[name]||=[]).push({me:false,text});state.chats[name]=state.chats[name].slice(-40)}
+state.posts.forEach(p=>{p.author=who(p.author);p.replies.forEach(r=>r.from=who(r.from))});
 // saves from the earlier version kept messages as a flat list
 if(state.dms){[...state.dms].reverse().forEach(d=>receive(d.from,d.text));delete state.dms;store('ll_state',state)}
 function avatar(n){const a=el('div','av',(n[0]||'?').toUpperCase());a.style.background=color(n);return a}
@@ -171,6 +175,7 @@ function picture(src){const i=el('img','pic');i.src=src;i.alt='Attached photo';r
 function postCard(p){
   const [row,b]=entry('post tap',p.author,p.text);
   if(p.img)b.append(picture(p.img));
+  if(p.time)b.firstChild.append(el('span','muted',' · '+ago(p.time)));
   b.append(actions(p,'actions'));row.onclick=e=>{if(!e.target.closest('.av'))openThread(p)};
   return row;
 }
@@ -239,7 +244,7 @@ async function ask(system,user){
   return parse((await res.json()).choices?.[0]?.message?.content?.replace(/<think>[\s\S]*?<\/think>/g,'')||'');
 }
 const arr=v=>Array.isArray(v)?v:[];
-const npcPosts=(v,max)=>arr(v).filter(x=>x?.from&&x?.text&&str(x.from)!==cfg.pname).slice(0,max).map(x=>({author:str(x.from),text:str(x.text),likes:int(x.likes,0,1e7),replies:[],time:Date.now()}));
+const npcPosts=(v,max)=>arr(v).filter(x=>x?.from&&x?.text&&slug(who(x.from))!==slug(cfg.pname)).slice(0,max).map(x=>({author:who(x.from),text:str(x.text),likes:int(x.likes,0,1e7),replies:[],time:Date.now()}));
 const canSee=()=>cfg.base.includes('generativelanguage');
 function generate(text,target,img){
   return ask(`You run a fictional social media game. World: ${cfg.world}
@@ -248,6 +253,8 @@ Named characters (all adults):
 ${named().map(c=>`${c.name}: ${c.bio} [towards player: ${label(score(c.name))} ${score(c.name)}]`).join('\n')}
 The player's stats out of 100: ${JSON.stringify(state.stats)}. They affect how well posts land.
 Story so far: ${state.memory||'Nothing yet.'}
+Latest posts in the feed. Never repeat or rephrase these, and bring up new topics:
+${state.posts.slice(0,8).map(p=>`${p.author}: ${p.text.slice(0,120)}`).join('\n')||'None.'}
 The player has ${state.followers} followers.
 React to what the player wrote. Characters stay in personality and may disagree with or criticise the player. Poor posts can lose followers. Characters also post their own things to the feed. Besides the named characters, random strangers reply and post too. Each is a one-time account made up on the spot, with an internet-style username and as much personality and opinion as a named character. Do not reuse them. Only named characters send DMs.
 ${STYLE}
@@ -331,8 +338,10 @@ $('post').onclick=async()=>{
   try{
     const r=await generate(text,target,photo);
     state.followers=Math.max(0,state.followers+int(r.follower_change,-10000,10000));
-    const replies=arr(r.replies).slice(0,6).map(x=>({from:str(x?.from),text:str(x?.text),likes:int(x?.likes,0,1e7)}));
-    const extra=npcPosts(r.feed_posts,2);
+    const replies=arr(r.replies).slice(0,6).map(x=>({from:who(x?.from),text:str(x?.text),likes:int(x?.likes,0,1e7)}));
+    // a named character who posted very recently stays quiet in the feed
+    const recent=new Set(state.posts.slice(0,4).map(p=>p.author).filter(findNamed));
+    const extra=npcPosts(r.feed_posts,2).filter(p=>!findNamed(p.author)||!recent.has(p.author)&&recent.add(p.author));
     if(target){target.replies.push({from:cfg.pname,text,likes:0,img:photo||undefined},...replies);state.posts.unshift(...extra)}
     else state.posts.unshift({author:cfg.pname,text,img:photo||undefined,time:Date.now(),likes:int(r.likes,0,1e7),replies},...extra);
     state.posts=state.posts.slice(0,100);
