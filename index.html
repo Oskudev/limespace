@@ -41,6 +41,7 @@ dialog{background:#211a28;color:inherit;border:0;border-radius:16px;width:min(92
 .bar{display:flex;gap:16px;align-items:center}.big{font-size:19px;overflow-wrap:anywhere}
 .head{display:flex;gap:12px;align-items:center}.badge{color:#ffb35c}
 .pills{display:flex;gap:10px;padding-bottom:14px;border-bottom:1px solid #2e2437}.pills button{background:#2e2437;color:#f4ecf7}.pills button.main{background:#ffb35c;color:#1d1209}.pills button.on{color:#ff7a9c}
+.body,.big,.bubble{white-space:pre-wrap}.tag{color:#7cc4ff}.bubble.me .tag{color:inherit;font-weight:600}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -128,6 +129,12 @@ const SCENES=[
  ['Small town drama','Everyone knows everyone, and they all post.','a tiny town with a very active community feed','#20563f,#6d7b2a']
 ];
 let busy=false,tab='home',replyTo=null;
+const STYLE=`Write like real people on social media, never like an AI assistant: casual, punchy, often lowercase, with slang, abbreviations and the odd typo. Vary length from two words to a short rant. Use @handles to mention others, and only sometimes hashtags or emojis. Each account has its own voice. People joke, argue, quote trends and go off topic. All people are invented. Companies and products may appear as parodies with slightly altered names, never their real names.`;
+function rich(cls,text,tagName='div'){
+  const e=el(tagName,cls);
+  String(text).split(/([@#][\p{L}\p{N}_]+)/u).forEach((part,i)=>e.append(i%2?el('span','tag',part):part));
+  return e;
+}
 
 const color=n=>`hsl(${[...n].reduce((a,c)=>a*31+c.charCodeAt(0)>>>0,7)%360} 65% 70%)`;
 const slug=n=>String(n).toLowerCase().replace(/[^\p{L}\p{N}_]+/gu,'');
@@ -145,7 +152,7 @@ function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className
 function entry(cls,name,text){
   const row=el('div',cls),b=el('div'),head=el('div');
   head.append(el('span','name',name+' '),el('span','badge',findNamed(name)?'✓ ':''),el('span','muted',handle(name)));
-  b.append(head,el('div','',text));const av=avatar(name);row.append(av,b);
+  b.append(head,rich('body',text));const av=avatar(name);row.append(av,b);
   const c=findNamed(name);if(c){av.classList.add('tap');av.onclick=()=>openChat(c.name)}
   return [row,b];
 }
@@ -180,7 +187,7 @@ function drawThread(){
     const back=el('button','','Reply');back.onclick=()=>{openBox(p);$('text').value=handle(r.from)+' '};
     if(r.img)b.append(picture(r.img));
     acts.append(like,back);b.append(acts);return row});
-  $('full').replaceChildren(head,el('p','big',p.text),...(p.img?[picture(p.img)]:[]),
+  $('full').replaceChildren(head,rich('big',p.text,'p'),...(p.img?[picture(p.img)]:[]),
     el('p','muted',`${when}${short(p.views??p.likes*3+12)} Views`),actions(p,'pills'),...replies);
 }
 function openThread(p){opened=p;drawThread();view('thread')}
@@ -242,9 +249,10 @@ ${named().map(c=>`${c.name}: ${c.bio} [towards player: ${label(score(c.name))} $
 The player's stats out of 100: ${JSON.stringify(state.stats)}. They affect how well posts land.
 Story so far: ${state.memory||'Nothing yet.'}
 The player has ${state.followers} followers.
-React to what the player wrote. Characters stay in personality and may disagree with or criticise the player. Poor posts can lose followers. Characters also post their own things to the feed. Besides the named characters, random accounts with invented usernames also reply and post. Only named characters send DMs.
+React to what the player wrote. Characters stay in personality and may disagree with or criticise the player. Poor posts can lose followers. Characters also post their own things to the feed. Besides the named characters, random strangers reply and post too. Each is a one-time account made up on the spot, with an internet-style username and as much personality and opinion as a named character. Do not reuse them. Only named characters send DMs.
+${STYLE}
 Reply with JSON only: {"replies":[{"from":"","text":"","likes":0}],"likes":0,"follower_change":0,"feed_posts":[{"from":"","text":"","likes":0}],"dm":null or {"from":"","text":""},"stat_changes":{"Humor":0,"Charm":0,"Drama":0,"Smarts":0},"relationship_changes":[{"name":"","change":0}],"memory":"updated story summary, under 80 words"}
-Give 3 to 5 short replies, at least one from a random account, and 1 or 2 feed_posts. Stat changes are -3 to 3, relationship changes -10 to 10. "likes" at the top is for the player's post.`,
+Give 3 to 6 replies, at least two from random strangers, and 1 or 2 feed_posts. Stat changes are -3 to 3, relationship changes -10 to 10. "likes" at the top is for the player's post.`,
     withPhoto((target?`Replying to ${target.author}, who posted "${target.text}": `:'')+text,img));
 }
 
@@ -257,7 +265,7 @@ function withPhoto(text,img){
 async function makeWorld(){
   const r=await ask(`Invent the setting for a fictional social media game. Use only invented people, never real or existing fictional ones.
 Reply with JSON only: {"world":"one or two sentences","bio":"who the player is, one sentence","characters":[{"name":"","personality":"under 15 words"}],"posts":[{"from":"","text":"","likes":0}]}
-Give exactly 12 named characters, all adults, with clearly different personalities, including fans, critics and rivals. Give 6 short opening posts, some from them and some from random accounts with invented usernames.`,
+Give exactly 12 named characters, all adults, with clearly different personalities, including fans, critics and rivals. Give 6 short opening posts, some from them and some from one-time random strangers with internet-style usernames.\n${STYLE}`,
     `Player name: ${cfg.pname}. World idea: ${cfg.idea||'surprise me'}. Variation: ${Math.random().toString(36).slice(2,8)}`);
   const cast=arr(r.characters).filter(c=>c?.name).map(c=>`${str(c.name)}: ${str(c.personality)}`).join('\n');
   if(!cast||!r.world)throw new Error('The model left out the characters. Try again.');
@@ -323,7 +331,7 @@ $('post').onclick=async()=>{
   try{
     const r=await generate(text,target,photo);
     state.followers=Math.max(0,state.followers+int(r.follower_change,-10000,10000));
-    const replies=arr(r.replies).slice(0,5).map(x=>({from:str(x?.from),text:str(x?.text),likes:int(x?.likes,0,1e7)}));
+    const replies=arr(r.replies).slice(0,6).map(x=>({from:str(x?.from),text:str(x?.text),likes:int(x?.likes,0,1e7)}));
     const extra=npcPosts(r.feed_posts,2);
     if(target){target.replies.push({from:cfg.pname,text,likes:0,img:photo||undefined},...replies);state.posts.unshift(...extra)}
     else state.posts.unshift({author:cfg.pname,text,img:photo||undefined,time:Date.now(),likes:int(r.likes,0,1e7),replies},...extra);
@@ -342,7 +350,7 @@ $('post').onclick=async()=>{
 let chatting='';
 function drawChat(){
   $('chatname').textContent=chatting;$('chatrel').textContent=`${label(score(chatting))} (${score(chatting)})`;
-  $('log').replaceChildren(...(state.chats[chatting]||[]).map(m=>el('div','bubble'+(m.me?' me':''),m.text)));
+  $('log').replaceChildren(...(state.chats[chatting]||[]).map(m=>rich('bubble'+(m.me?' me':''),m.text)));
 }
 function openChat(name){
   if(busy)return;
@@ -362,7 +370,9 @@ Story so far: ${state.memory||'Nothing yet.'}
 Earlier messages:
 ${history||'None.'}
 Reply with JSON only: {"reply":"","relationship_change":0,"memory":"updated story summary, under 80 words"}
-relationship_change is -10 to 10.`,text);
+relationship_change is -10 to 10.
+${STYLE}
+This is a private message, so no hashtags.`,text);
     if(!r.reply)throw new Error('No reply came back. Try again.');
     (state.chats[chatting]||=[]).push({me:true,text});receive(chatting,str(r.reply));
     bond(chatting,r.relationship_change);state.memory=str(r.memory)||state.memory;
