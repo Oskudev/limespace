@@ -42,6 +42,15 @@ dialog{background:#211a28;color:inherit;border:0;border-radius:16px;width:min(92
 .head{display:flex;gap:12px;align-items:center}.badge{color:#ffb35c}
 .pills{display:flex;gap:10px;padding-bottom:14px;border-bottom:1px solid #2e2437}.pills button{background:#2e2437;color:#f4ecf7}.pills button.main{background:#ffb35c;color:#1d1209}.pills button.on{color:#ff7a9c}
 .body,.big,.bubble{white-space:pre-wrap}.tag{color:#7cc4ff}.bubble.me .tag{color:inherit;font-weight:600}
+body{font-size:15px;line-height:1.35}
+h1{font-size:19px}header{padding:8px 16px}header button{padding:6px 12px;font-size:13px}
+#tabs{display:flex;margin:0 -16px;border-bottom:1px solid #2e2437}#tabs button{flex:1;background:none;color:#a797b0;border-radius:0;padding:10px}#tabs button.on{color:#f4ecf7;box-shadow:inset 0 -3px #ffb35c}
+#feed>.post,#mine>.post{margin:0 -16px;padding:10px 16px}
+.post>div:last-child>div:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.actions{justify-content:space-between;gap:0;margin-top:8px;color:#a797b0;font-size:13px}.actions button{font-size:13px}
+svg{width:17px;height:17px;vertical-align:-4px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.liked svg{fill:currentColor}
+#compose{width:56px;height:56px;border-radius:50%;padding:0;font-size:30px;font-weight:400}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -68,14 +77,14 @@ dialog{background:#211a28;color:inherit;border:0;border-radius:16px;width:min(92
   <button id="save">Play</button> <button class="quiet" id="reset">New world</button> <button class="quiet" id="back">Back</button>
 </section>
 
-<section id="home"><p id="busy" class="muted" hidden></p><div id="feed"></div></section>
+<section id="home"><div id="tabs"><button data-feed="all" class="on">For you</button><button data-feed="following">Following</button></div><p id="busy" class="muted" hidden></p><div id="feed"></div></section>
 <section id="discover" hidden><h2>Discover</h2><div id="scenes"></div></section>
 <section id="messages" hidden><h2>Messages</h2><div id="dms"></div></section>
 <section id="thread" hidden><div class="bar"><button class="quiet" id="tback">← Back</button><b>Post</b></div><div id="full"></div></section>
 <section id="chat" hidden><button class="quiet" id="leave">Back</button><h2 id="chatname"></h2><p class="muted" id="chatrel"></p><div id="log"></div><textarea id="msg" rows="2" maxlength="500" placeholder="Message"></textarea><p id="cerror" class="err"></p><button id="send">Send</button></section>
 <section id="profile" hidden><h2 id="who"></h2><p class="muted" id="stats"></p><p id="about"></p><div id="statlist"></div><div id="mine"></div></section>
 </main>
-<button id="compose">+ Post</button>
+<button id="compose" aria-label="New post">+</button>
 <nav><button data-tab="home">Home</button><button data-tab="discover">Discover</button><button data-tab="messages">Messages</button><button data-tab="profile">Profile</button></nav>
 <dialog id="box">
   <p class="muted" id="context"></p>
@@ -128,8 +137,23 @@ const SCENES=[
  ['Ring rivals','Cut promos, pick feuds, win the crowd.','an invented pro wrestling league','#7a1f1f,#b5651d'],
  ['Small town drama','Everyone knows everyone, and they all post.','a tiny town with a very active community feed','#20563f,#6d7b2a']
 ];
-let busy=false,tab='home',replyTo=null;
-const STYLE=`In every "from" field use a named character\'s exact full name without @. Not every post or reply is about the player: people also talk about their own lives. Write like real people on social media, never like an AI assistant: casual, punchy, often lowercase, with slang, abbreviations and the odd typo. Vary length from two words to a short rant. Use @handles to mention others, and only sometimes hashtags or emojis. Each account has its own voice. People joke, argue, quote trends and go off topic. All people are invented. Companies and products may appear as parodies with slightly altered names, never their real names.`;
+let busy=false,tab='home',replyTo=null,feed='all';
+const icon=d=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+const ICONS={reply:icon('M4 11.5a8 7.5 0 1 1 4 6.5l-4 2 1.2-3.6A7 7 0 0 1 4 11.5z'),repost:icon('M7 17V7h10M4 10l3-3 3 3M17 7v10H7m13-3-3 3-3-3'),like:icon('M12 20S3.5 15 3.5 9.2C3.5 4.8 9.500 3.500 12 7.500c2.5-4 8.500-2.700 8.500 1.700C20.500 15 12 20 12 20z'),views:icon('M5 20v-7m7 7V4m7 16v-10'),share:icon('M12 15V4m-4 4 4-4 4 4M5 13v7h14v-7')};
+const STYLE=`How to write:
+- Short. Most posts are under 20 words and most replies under 12. Some are just "nah", "this" or "be serious". Only a rare one reaches 40 words.
+- Grounded and dry. Ordinary people with ordinary concerns: money, work, sleep, food, small annoyances, specific details. No slogans, catchphrases, speeches, forced puns, hype or theatrical villain lines. If it sounds like an advert or a cartoon, rewrite it plainly.
+- Usually lowercase, loose punctuation, no sign-offs. No hashtags unless mocking one. Almost never emojis.
+- Never write like an AI assistant.
+Good: "ok but who asked" / "honestly the second one was better" / "rent is due and you're selling dlc" / "not gonna lie this is pretty good" / "you said this last week"
+Bad: "Strap in, rookies, the storm waits for no one!"
+All people are invented. Companies and products may appear as parodies with slightly altered names, never their real names.`;
+const MIX=`Among the replies, at least one is sincerely positive and at least one is critical and says what is wrong. The rest are neutral, confused, joking or off topic. Weak or repetitive posts get mostly criticism and few likes. Nobody is positive just to be nice.`;
+// models overuse emojis, so keep at most one, and only in some texts
+function tone(v){
+  const t=str(v).trim();let left=[...t].reduce((n,c)=>n+c.charCodeAt(0),0)%6===0?1:0;
+  return t.replace(/\p{Extended_Pictographic}(?:️|‍\p{Extended_Pictographic}|[\u{1F3FB}-\u{1F3FF}])*/gu,m=>left-->0?m:'').replace(/[ \t]{2,}/g,' ').trim();
+}
 function rich(cls,text,tagName='div'){
   const e=el(tagName,cls);
   String(text).split(/([@#][\p{L}\p{N}_]+)/u).forEach((part,i)=>e.append(i%2?el('span','tag',part):part));
@@ -164,11 +188,12 @@ const short=n=>Intl.NumberFormat('en',{notation:'compact',maximumFractionDigits:
 function toggle(o,k){o[k]=!o[k];store('ll_state',state);render()}
 function actions(p,cls){
   const box=el('div',cls),likes=p.likes+(p.liked?1:0),reposts=(p.reposts??Math.floor(p.likes/30))+(p.reposted?1:0);
-  const add=(text,c,fn)=>{const b=el('button',c,text);b.onclick=e=>{e.stopPropagation();fn()};box.append(b)};
-  add(cls==='pills'?'Reply':`Reply ${p.replies.length||''}`,cls==='pills'?'main':'',()=>cls==='pills'?openBox(p):openThread(p));
-  add(`⇄ ${short(reposts)}`,p.reposted?'on':'',()=>toggle(p,'reposted'));
-  add(`${p.liked?'♥':'♡'} ${short(likes)}`,p.liked?'on':'',()=>toggle(p,'liked'));
-  add('Share','',()=>{const t=`${p.author}: ${p.text}`;(navigator.share?navigator.share({text:t}):navigator.clipboard.writeText(t)).catch(()=>{})});
+  const add=(name,text,c,fn)=>{const b=el('button',c);b.innerHTML=ICONS[name];b.append(' '+text);b.setAttribute('aria-label',name);b.onclick=e=>{e.stopPropagation();fn()};box.append(b)};
+  add('reply',cls==='pills'?'Reply':short(p.replies.length),cls==='pills'?'main':'',()=>cls==='pills'?openBox(p):openThread(p));
+  add('repost',short(reposts),p.reposted?'on':'',()=>toggle(p,'reposted'));
+  add('like',short(likes),p.liked?'on liked':'',()=>toggle(p,'liked'));
+  if(cls!=='pills'){const v=el('span');v.innerHTML=ICONS.views;v.append(' '+short(p.views??p.likes*3+12));box.append(v)}
+  add('share','',"",()=>{const t=`${p.author}: ${p.text}`;(navigator.share?navigator.share({text:t}):navigator.clipboard.writeText(t)).catch(()=>{})});
   return box;
 }
 function picture(src){const i=el('img','pic');i.src=src;i.alt='Attached photo';return i}
@@ -200,7 +225,7 @@ const empty=t=>el('p','muted',t);
 function render(){
   drawThread();
   const list=(id,items,none)=>$(id).replaceChildren(...(items.length?items:[empty(none)]));
-  list('feed',state.posts.map(postCard),'Nothing here yet. Tap + Post.');
+  list('feed',state.posts.filter(p=>feed==='all'||p.author===cfg.pname||findNamed(p.author)).map(postCard),'Nothing here yet. Tap +.');
   list('mine',state.posts.filter(p=>p.author===cfg.pname).map(postCard),'You have not posted yet.');
   const people=[...new Set([...Object.keys(state.chats),...named().map(c=>c.name)])];
   list('dms',people.map(n=>{
@@ -244,7 +269,7 @@ async function ask(system,user){
   return parse((await res.json()).choices?.[0]?.message?.content?.replace(/<think>[\s\S]*?<\/think>/g,'')||'');
 }
 const arr=v=>Array.isArray(v)?v:[];
-const npcPosts=(v,max)=>arr(v).filter(x=>x?.from&&x?.text&&slug(who(x.from))!==slug(cfg.pname)).slice(0,max).map(x=>({author:who(x.from),text:str(x.text),likes:int(x.likes,0,1e7),replies:[],time:Date.now()}));
+const npcPosts=(v,max)=>arr(v).filter(x=>x?.from&&x?.text&&slug(who(x.from))!==slug(cfg.pname)).slice(0,max).map(x=>({author:who(x.from),text:tone(x.text),likes:int(x.likes,0,1e7),replies:[],time:Date.now()}));
 const canSee=()=>cfg.base.includes('generativelanguage');
 function generate(text,target,img){
   return ask(`You run a fictional social media game. World: ${cfg.world}
@@ -259,6 +284,7 @@ The player has ${state.followers} followers.
 React to what the player wrote. Characters stay in personality and may disagree with or criticise the player. Poor posts can lose followers. Characters also post their own things to the feed. Besides the named characters, random strangers reply and post too. Each is a one-time account made up on the spot, with an internet-style username and as much personality and opinion as a named character. Do not reuse them. Only named characters send DMs.
 ${STYLE}
 Reply with JSON only: {"replies":[{"from":"","text":"","likes":0}],"likes":0,"follower_change":0,"feed_posts":[{"from":"","text":"","likes":0}],"dm":null or {"from":"","text":""},"stat_changes":{"Humor":0,"Charm":0,"Drama":0,"Smarts":0},"relationship_changes":[{"name":"","change":0}],"memory":"updated story summary, under 80 words"}
+${MIX}
 Give 3 to 6 replies, at least two from random strangers, and 1 or 2 feed_posts. Stat changes are -3 to 3, relationship changes -10 to 10. "likes" at the top is for the player's post.`,
     withPhoto((target?`Replying to ${target.author}, who posted "${target.text}": `:'')+text,img));
 }
@@ -329,6 +355,7 @@ $('photo').onchange=async()=>{
     photo=c.toDataURL('image/jpeg',0.7);$('preview').src=photo;$('preview').hidden=false;
   }catch{clearPhoto();$('error').textContent='Could not read that photo.'}
 };
+document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{feed=b.dataset.feed;document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x===b));render()});
 $('tback').onclick=()=>view(tab);
 $('compose').onclick=()=>openBox();
 $('cancel').onclick=()=>$('box').close();
@@ -338,7 +365,7 @@ $('post').onclick=async()=>{
   try{
     const r=await generate(text,target,photo);
     state.followers=Math.max(0,state.followers+int(r.follower_change,-10000,10000));
-    const replies=arr(r.replies).slice(0,6).map(x=>({from:who(x?.from),text:str(x?.text),likes:int(x?.likes,0,1e7)}));
+    const replies=arr(r.replies).slice(0,6).map(x=>({from:who(x?.from),text:tone(x?.text),likes:int(x?.likes,0,1e7)}));
     // a named character who posted very recently stays quiet in the feed
     const recent=new Set(state.posts.slice(0,4).map(p=>p.author).filter(findNamed));
     const extra=npcPosts(r.feed_posts,2).filter(p=>!findNamed(p.author)||!recent.has(p.author)&&recent.add(p.author));
@@ -348,7 +375,7 @@ $('post').onclick=async()=>{
     // photos are large, so only the newest few are kept
     state.posts.flatMap(p=>[p,...p.replies]).filter(p=>p.img).slice(10).forEach(p=>delete p.img);
     const from=r.dm?.text&&findNamed(r.dm.from);
-    if(from){receive(from.name,str(r.dm.text));state.unread++}
+    if(from){receive(from.name,tone(r.dm.text));state.unread++}
     for(const k in state.stats)state.stats[k]=Math.min(100,Math.max(0,state.stats[k]+int(r.stat_changes?.[k],-3,3)));
     arr(r.relationship_changes).forEach(x=>{const c=findNamed(x?.name);if(c)bond(c.name,x.change)});
     state.memory=str(r.memory)||state.memory;
@@ -383,7 +410,7 @@ relationship_change is -10 to 10.
 ${STYLE}
 This is a private message, so no hashtags.`,text);
     if(!r.reply)throw new Error('No reply came back. Try again.');
-    (state.chats[chatting]||=[]).push({me:true,text});receive(chatting,str(r.reply));
+    (state.chats[chatting]||=[]).push({me:true,text});receive(chatting,tone(r.reply));
     bond(chatting,r.relationship_change);state.memory=str(r.memory)||state.memory;
     store('ll_state',state);$('msg').value='';drawChat();render();scrollTo(0,document.body.scrollHeight);
   }catch(e){$('cerror').textContent=e.message}
